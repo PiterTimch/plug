@@ -52,7 +52,9 @@ async function searchExcerpt(apiKey, excerpt) {
   const endpoint = new URL('https://api.search.brave.com/res/v1/web/search');
   endpoint.searchParams.set('q', query);
   endpoint.searchParams.set('count', '5');
-  endpoint.searchParams.set('search_lang', 'uk');
+  const cyrillic = (excerpt.text.match(/[\u0400-\u04ff]/g) || []).length;
+  const latin = (excerpt.text.match(/[a-z]/gi) || []).length;
+  endpoint.searchParams.set('search_lang', cyrillic > latin ? 'uk' : 'en');
   const result = await fetch(endpoint, { headers: { 'X-Subscription-Token': apiKey, Accept: 'application/json' }, signal: AbortSignal.timeout(12000) });
   if (result.status === 401 || result.status === 403) throw Object.assign(new Error('Brave Search відхилив ключ. Перевірте його в налаштуваннях.'), { status: 401 });
   if (result.status === 429) throw Object.assign(new Error('Перевищено ліміт запитів Brave Search. Спробуйте пізніше.'), { status: 429 });
