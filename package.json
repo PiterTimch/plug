@@ -1,0 +1,12 @@
+{
+  "name": "plug-source-checker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Перевірка фрагментів документів за вебджерелами",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
