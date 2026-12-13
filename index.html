@@ -11,24 +11,25 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="topbar"><a class="brand" href="#"><span class="brand-mark">з.</span><span>звірка</span></a><span class="top-note"><span class="status-dot"></span> Ваші файли залишаються на пристрої</span></header>
+  <header class="topbar"><a class="brand" href="#"><span class="brand-mark">з.</span><span>звірка</span></a><span class="top-note"><span class="status-dot"></span> Файл не зберігається на сервері</span></header>
   <main class="shell">
-    <section class="intro"><div class="eyebrow"><span>ПЕРЕВІРКА ДОКУМЕНТІВ</span><span class="eyebrow-line"></span></div><h1>Текст, який<br><span>говорить сам за себе.</span></h1><p class="lead">Завантажте документ і подивіться, які фрагменти повторюються всередині нього.</p></section>
+    <section class="intro"><div class="eyebrow"><span>ПЕРЕВІРКА ДОКУМЕНТІВ</span><span class="eyebrow-line"></span></div><h1>Знайдіть джерела<br><span>схожого тексту.</span></h1><p class="lead">Шукаємо фрагменти документа у вебіндексі й показуємо знайдені сторінки та місця збігу.</p></section>
     <section class="workspace" aria-label="Перевірка документа">
+      <details class="api-settings" id="apiSettings"><summary><span class="settings-status" id="keyStatus"></span><span>Джерело пошуку: Brave Search API</span><span class="settings-edit">Налаштувати</span></summary><div class="settings-content"><label for="apiKey">API-ключ Brave Search</label><div class="key-entry"><input id="apiKey" type="password" autocomplete="off" placeholder="Вставте свій ключ"><button id="saveKey" type="button">Зберегти</button></div><p>Ключ зберігається лише у цьому браузері. <a href="https://api-dashboard.search.brave.com/" target="_blank" rel="noreferrer">Отримати ключ <span>↗</span></a></p></div></details>
       <div class="upload-panel" id="uploadPanel">
-        <input id="fileInput" type="file" accept=".pdf,.doc,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword" hidden>
+        <input id="fileInput" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
         <div class="upload-icon"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14.5v3A2.5 2.5 0 0 0 7.5 20h9a2.5 2.5 0 0 0 2.5-2.5v-3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
         <h2>Перетягніть файл сюди</h2><p>або <button class="text-button" id="browseButton" type="button">оберіть на пристрої</button></p>
-        <div class="formats"><span>PDF</span><span>DOCX</span><span>DOC</span><span>до 20 МБ</span></div>
+        <div class="formats"><span>PDF</span><span>DOCX</span><span>до 20 МБ</span></div>
       </div>
-      <div class="privacy"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 2.5 4 5v4.3c0 3.8 2.6 6.5 6 8.2 3.4-1.7 6-4.4 6-8.2V5l-6-2.5Z" stroke="currentColor" stroke-width="1.4"/><path d="m7.5 9.8 1.7 1.7 3.5-3.7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Документ обробляється локально у вашому браузері</span></div>
+      <div class="privacy"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 2.5 4 5v4.3c0 3.8 2.6 6.5 6 8.2 3.4-1.7 6-4.4 6-8.2V5l-6-2.5Z" stroke="currentColor" stroke-width="1.4"/><path d="m7.5 9.8 1.7 1.7 3.5-3.7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Файл читається у браузері; пошуковику передаються окремі уривки для запиту</span></div>
       <div class="error" id="error" role="alert" hidden></div>
       <section class="results" id="results" hidden aria-live="polite">
         <div class="result-head"><div><div class="eyebrow result-eyebrow">РЕЗУЛЬТАТ ПЕРЕВІРКИ</div><h2 id="fileName">Документ</h2><p id="fileMeta"></p></div><button class="reset-button" id="resetButton" type="button">Інший файл <span>↗</span></button></div>
-        <div class="score-card"><div class="score-copy"><span class="score-label">Повторювані фрагменти</span><div><strong id="score">0%</strong><span class="score-description">тексту збігається<br>з іншими місцями цього документа</span></div></div><div class="ring" id="scoreRing"><span id="ringScore">0%</span></div></div>
+        <div class="score-card"><div class="score-copy"><span class="score-label">Уривків із можливими вебзбігами</span><div><strong id="score">0%</strong><span class="score-description">частка перевірених уривків<br>із результатами у пошуку</span></div></div><div class="ring" id="scoreRing"><span id="ringScore">0%</span></div></div>
         <div class="matches-title"><h3>Знайдені збіги</h3><span id="matchCount">0 фрагментів</span></div>
         <div id="matches" class="matches"></div>
-        <p class="disclaimer"><span>ⓘ</span> Це локальна перевірка повторів у межах документа. Сервіс не порівнює текст з інтернетом чи зовнішніми базами та не визначає академічний плагіат.</p>
+        <p class="disclaimer"><span>ⓘ</span> Відсоток показує частку уривків із результатами пошуку, а не частку плагіату. Перевіряються вибрані уривки; індекс не охоплює весь інтернет. Схожість потребує ручної перевірки.</p>
       </section>
     </section>
     <footer><span>ПРОСТО. ПРИВАТНО. ЗРОЗУМІЛО.</span><span>Підтримувані формати: PDF, DOCX, DOC</span></footer>

@@ -3,12 +3,24 @@ const uploadPanel = document.querySelector('#uploadPanel');
 const results = document.querySelector('#results');
 const errorBox = document.querySelector('#error');
 const matchesBox = document.querySelector('#matches');
+const apiKeyInput = document.querySelector('#apiKey');
+const apiSettings = document.querySelector('#apiSettings');
+const savedKey = localStorage.getItem('braveSearchApiKey') || '';
+apiKeyInput.value = savedKey;
+let serverKeyConfigured = false;
+fetch('/api/status').then(response => response.json()).then(data => {
+  serverKeyConfigured = Boolean(data.configured);
+  updateKeyStatus();
+}).catch(() => updateKeyStatus());
+updateKeyStatus();
 
 if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
 document.querySelector('#browseButton').addEventListener('click', () => fileInput.click());
 fileInput.addEventListener('change', () => fileInput.files[0] && inspectFile(fileInput.files[0]));
 document.querySelector('#resetButton').addEventListener('click', reset);
+document.querySelector('#saveKey').addEventListener('click', saveKey);
+apiKeyInput.addEventListener('keydown', event => event.key === 'Enter' && saveKey());
 
 for (const eventName of ['dragenter', 'dragover']) uploadPanel.addEventListener(eventName, event => {
   event.preventDefault();
@@ -25,24 +37,52 @@ uploadPanel.addEventListener('drop', event => {
   if (file) inspectFile(file);
 });
 
+function saveKey() {
+  const key = apiKeyInput.value.trim();
+  if (key) localStorage.setItem('braveSearchApiKey', key);
+  else localStorage.removeItem('braveSearchApiKey');
+  updateKeyStatus();
+  apiSettings.open = false;
+}
+
+function updateKeyStatus() {
+  const keyIsSaved = Boolean(localStorage.getItem('braveSearchApiKey')) || serverKeyConfigured;
+  document.querySelector('#keyStatus').classList.toggle('configured', keyIsSaved);
+  document.querySelector('#keyStatus').setAttribute('aria-label', keyIsSaved ? 'Налаштовано' : 'Потрібен API-ключ');
+}
+
 async function inspectFile(file) {
   errorBox.hidden = true;
   results.hidden = true;
   if (file.size > 20 * 1024 * 1024) return showError('Файл завеликий. Максимальний розмір — 20 МБ.');
   const extension = file.name.split('.').pop().toLowerCase();
   if (!['pdf', 'docx', 'doc'].includes(extension)) return showError('Оберіть файл у форматі PDF, DOCX або DOC.');
-  if (extension === 'doc') return showError('Формат DOC не підтримується браузером. Збережіть документ як DOCX або PDF і спробуйте ще раз.');
+  if (extension === 'doc') return showError('Збережіть документ у форматі DOCX або PDF, щоб перевірити його.');
+  if (!localStorage.getItem('braveSearchApiKey') && !serverKeyConfigured) {
+    apiSettings.open = true;
+    apiSettings.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return showError('Спочатку додайте ключ Brave Search API у налаштуваннях пошуку.');
+  }
 
   uploadPanel.classList.add('loading');
   const heading = uploadPanel.querySelector('h2');
   const previousHeading = heading.textContent;
-  heading.textContent = 'Читаємо документ…';
+  heading.textContent = 'Зчитуємо документ…';
   try {
-    const text = extension === 'pdf' ? await readPdf(file) : await readDocx(file);
-    const analysis = findRepeatedText(text);
-    renderResults(file, analysis);
+    const segments = extension === 'pdf' ? await readPdf(file) : await readDocx(file);
+    const excerpts = selectExcerpts(segments);
+    if (!excerpts.length) throw new Error('Не знайдено текстових фрагментів для пошуку. PDF зі сканованими сторінками потрібно спершу розпізнати через OCR.');
+    heading.textContent = 'Шукаємо відкриті джерела…';
+    const response = await fetch('/api/scan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ apiKey: localStorage.getItem('braveSearchApiKey') || '', excerpts, totalWords: segments.reduce((sum, segment) => sum + countWords(segment.text), 0) })
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Не вдалося завершити пошук.');
+    renderResults(file, data);
   } catch (error) {
-    showError(error.message || 'Не вдалося прочитати файл. Перевірте, чи він не пошкоджений.');
+    showError(error.message || 'Не вдалося прочитати файл або виконати пошук.');
   } finally {
     heading.textContent = previousHeading;
     uploadPanel.classList.remove('loading');
@@ -50,71 +90,97 @@ async function inspectFile(file) {
 }
 
 async function readDocx(file) {
-  if (!window.mammoth) throw new Error('Не вдалося завантажити засіб читання DOCX. Перевірте підключення до інтернету.');
+  if (!window.mammoth) throw new Error('Не вдалося завантажити засіб читання DOCX. Перевірте інтернет-з’єднання.');
   const result = await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() });
-  return result.value;
+  return result.value.split(/\n+/).map((text, index) => ({ text: text.trim(), location: `Абзац ${index + 1}` })).filter(segment => segment.text);
 }
 
 async function readPdf(file) {
-  if (!window.pdfjsLib) throw new Error('Не вдалося завантажити засіб читання PDF. Перевірте підключення до інтернету.');
+  if (!window.pdfjsLib) throw new Error('Не вдалося завантажити засіб читання PDF. Перевірте інтернет-з’єднання.');
   const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
-  const pages = [];
+  const segments = [];
   for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
     const page = await pdf.getPage(pageNumber);
     const content = await page.getTextContent();
-    pages.push(content.items.map(item => item.str).join(' '));
-  }
-  return pages.join('\n\n');
-}
-
-function findRepeatedText(rawText) {
-  const text = rawText.replace(/\r/g, '').trim();
-  if (!text) throw new Error('У документі не знайдено тексту. Можливо, PDF містить лише скановані зображення.');
-  const paragraphs = text.split(/\n\s*\n|\n/).map(value => value.trim()).filter(value => value.length >= 45);
-  const normalized = value => value.toLocaleLowerCase('uk').replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
-  const entries = new Map();
-  paragraphs.forEach((paragraph, index) => {
-    const key = normalized(paragraph);
-    if (key.length >= 45) {
-      const existing = entries.get(key) || { text: paragraph, occurrences: [] };
-      existing.occurrences.push(index + 1);
-      entries.set(key, existing);
+    const rows = new Map();
+    for (const item of content.items) {
+      if (!item.str?.trim()) continue;
+      const y = Math.round(item.transform[5]);
+      const row = rows.get(y) || [];
+      row.push({ x: item.transform[4], text: item.str });
+      rows.set(y, row);
     }
-  });
-  const duplicateEntries = [...entries.values()].filter(entry => entry.occurrences.length > 1);
-  const duplicatedCharacters = duplicateEntries.reduce((sum, entry) => sum + entry.text.length * (entry.occurrences.length - 1), 0);
-  const percentage = Math.min(100, Math.round(duplicatedCharacters / text.length * 100));
-  return { percentage, duplicates: duplicateEntries, paragraphCount: paragraphs.length, textLength: text.length };
+    const orderedRows = [...rows.entries()].sort((a, b) => b[0] - a[0]);
+    orderedRows.forEach(([, items], index) => {
+      const text = items.sort((a, b) => a.x - b.x).map(item => item.text).join(' ').replace(/\s+/g, ' ').trim();
+      if (text) segments.push({ text, location: `Сторінка ${pageNumber}, рядок ${index + 1}` });
+    });
+  }
+  return segments;
 }
 
-function renderResults(file, analysis) {
+function selectExcerpts(segments) {
+  const candidates = [];
+  let wordStart = 0;
+  for (const segment of segments) {
+    const sentences = segment.text.match(/[^.!?]+[.!?]?/g) || [];
+    for (const sentence of sentences) {
+      const text = sentence.trim();
+      const words = countWords(text);
+      if (words >= 10 && text.length <= 800) candidates.push({ text, location: segment.location, wordStart });
+      wordStart += words;
+    }
+  }
+  const limit = 30;
+  if (candidates.length <= limit) return candidates;
+  return Array.from({ length: limit }, (_, index) => candidates[Math.floor(index * (candidates.length - 1) / (limit - 1))]);
+}
+
+function countWords(text) {
+  return (text.match(/[\p{L}\p{N}’'-]+/gu) || []).length;
+}
+
+function renderResults(file, data) {
   document.querySelector('#fileName').textContent = file.name;
-  document.querySelector('#fileMeta').textContent = `${formatBytes(file.size)} · ${analysis.paragraphCount} абзаців`;
-  document.querySelector('#score').textContent = `${analysis.percentage}%`;
-  document.querySelector('#ringScore').textContent = `${analysis.percentage}%`;
-  document.querySelector('#scoreRing').style.setProperty('--score', `${analysis.percentage * 3.6}deg`);
-  document.querySelector('#matchCount').textContent = `${analysis.duplicates.length} ${pluralize(analysis.duplicates.length, 'фрагмент', 'фрагменти', 'фрагментів')}`;
+  document.querySelector('#fileMeta').textContent = `${formatBytes(file.size)} · перевірено ${data.checked} фрагментів у Brave Search`;
+  document.querySelector('#score').textContent = `${data.percentage}%`;
+  document.querySelector('#ringScore').textContent = `${data.percentage}%`;
+  document.querySelector('#scoreRing').style.setProperty('--score', `${data.percentage * 3.6}deg`);
+  document.querySelector('#matchCount').textContent = `${data.matches.length} ${pluralize(data.matches.length, 'джерело', 'джерела', 'джерел')}`;
   matchesBox.replaceChildren();
-  if (!analysis.duplicates.length) {
+  if (!data.matches.length) {
     const empty = document.createElement('div');
     empty.className = 'empty-state';
-    empty.textContent = 'Повторюваних фрагментів не знайдено.';
+    empty.textContent = 'Пошукова видача не знайшла підтверджених збігів у перевірених фрагментах.';
     matchesBox.append(empty);
   }
-  analysis.duplicates.forEach((entry, index) => {
+  for (const [index, match] of data.matches.entries()) {
     const card = document.createElement('article');
     card.className = 'match-card';
     const label = document.createElement('div');
     label.className = 'match-location';
-    label.innerHTML = `<span class="match-number">${String(index + 1).padStart(2, '0')}</span><span>Абзац ${entry.occurrences.join(' · абзац ')}</span>`;
+    label.innerHTML = `<span class="match-number">${String(index + 1).padStart(2, '0')}</span>`;
+    const location = document.createElement('span');
+    location.textContent = match.location;
+    label.append(location);
+    const title = document.createElement('a');
+    title.className = 'source-link';
+    title.href = match.url;
+    title.target = '_blank';
+    title.rel = 'noreferrer';
+    title.textContent = match.title;
     const excerpt = document.createElement('p');
-    excerpt.textContent = entry.text.length > 300 ? `${entry.text.slice(0, 300)}…` : entry.text;
-    const count = document.createElement('span');
-    count.className = 'occurrence-count';
-    count.textContent = `${entry.occurrences.length} рази`;
-    card.append(label, excerpt, count);
+    excerpt.className = 'document-excerpt';
+    excerpt.textContent = match.excerpt;
+    const evidence = document.createElement('p');
+    evidence.className = 'source-excerpt';
+    evidence.textContent = match.snippet;
+    const confidence = document.createElement('span');
+    confidence.className = 'occurrence-count';
+    confidence.textContent = `Збіг фрагмента: ${match.overlap}%`;
+    card.append(label, title, excerpt, evidence, confidence);
     matchesBox.append(card);
-  });
+  }
   results.hidden = false;
 }
 
