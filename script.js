@@ -5,8 +5,10 @@ const errorBox = document.querySelector('#error');
 const matchesBox = document.querySelector('#matches');
 const apiKeyInput = document.querySelector('#apiKey');
 const apiSettings = document.querySelector('#apiSettings');
+const providerSelect = document.querySelector('#searchProvider');
 const savedKey = localStorage.getItem('braveSearchApiKey') || '';
 apiKeyInput.value = savedKey;
+providerSelect.value = localStorage.getItem('searchProvider') || 'openalex';
 let serverKeyConfigured = false;
 fetch('/api/status').then(response => response.json()).then(data => {
   serverKeyConfigured = Boolean(data.configured);
@@ -20,7 +22,9 @@ document.querySelector('#browseButton').addEventListener('click', () => fileInpu
 fileInput.addEventListener('change', () => fileInput.files[0] && inspectFile(fileInput.files[0]));
 document.querySelector('#resetButton').addEventListener('click', reset);
 document.querySelector('#saveKey').addEventListener('click', saveKey);
+document.querySelector('#saveProvider').addEventListener('click', saveProvider);
 apiKeyInput.addEventListener('keydown', event => event.key === 'Enter' && saveKey());
+providerSelect.addEventListener('change', updateKeyStatus);
 
 for (const eventName of ['dragenter', 'dragover']) uploadPanel.addEventListener(eventName, event => {
   event.preventDefault();
@@ -41,14 +45,27 @@ function saveKey() {
   const key = apiKeyInput.value.trim();
   if (key) localStorage.setItem('braveSearchApiKey', key);
   else localStorage.removeItem('braveSearchApiKey');
+  localStorage.setItem('searchProvider', providerSelect.value);
+  updateKeyStatus();
+  apiSettings.open = false;
+}
+
+function saveProvider() {
+  localStorage.setItem('searchProvider', providerSelect.value);
   updateKeyStatus();
   apiSettings.open = false;
 }
 
 function updateKeyStatus() {
-  const keyIsSaved = Boolean(localStorage.getItem('braveSearchApiKey')) || serverKeyConfigured;
+  const isBrave = providerSelect.value === 'brave';
+  const keyIsSaved = !isBrave || Boolean(localStorage.getItem('braveSearchApiKey')) || serverKeyConfigured;
   document.querySelector('#keyStatus').classList.toggle('configured', keyIsSaved);
   document.querySelector('#keyStatus').setAttribute('aria-label', keyIsSaved ? 'Налаштовано' : 'Потрібен API-ключ');
+  document.querySelector('#providerSummary').textContent = isBrave ? 'Пошук у вебі · Brave' : 'Пошук наукових робіт · OpenAlex';
+  document.querySelector('#braveKeyFields').hidden = !isBrave;
+  document.querySelector('#providerInfo').textContent = isBrave
+    ? 'Шукає у вебіндексі Brave. Для роботи потрібен API-ключ.'
+    : 'Безкоштовний пошук серед наукових публікацій та анотацій. Звичайні вебсторінки не індексуються.';
 }
 
 async function inspectFile(file) {
@@ -58,10 +75,10 @@ async function inspectFile(file) {
   const extension = file.name.split('.').pop().toLowerCase();
   if (!['pdf', 'docx', 'doc'].includes(extension)) return showError('Оберіть файл у форматі PDF, DOCX або DOC.');
   if (extension === 'doc') return showError('Збережіть документ у форматі DOCX або PDF, щоб перевірити його.');
-  if (!localStorage.getItem('braveSearchApiKey') && !serverKeyConfigured) {
+  if (providerSelect.value === 'brave' && !localStorage.getItem('braveSearchApiKey') && !serverKeyConfigured) {
     apiSettings.open = true;
     apiSettings.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    return showError('Спочатку додайте ключ Brave Search API у налаштуваннях пошуку.');
+    return showError('Додайте ключ Brave Search API або виберіть безкоштовний пошук OpenAlex.');
   }
 
   uploadPanel.classList.add('loading');
@@ -76,7 +93,7 @@ async function inspectFile(file) {
     const response = await fetch('/api/scan', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ apiKey: localStorage.getItem('braveSearchApiKey') || '', excerpts, totalWords: segments.reduce((sum, segment) => sum + countWords(segment.text), 0) })
+      body: JSON.stringify({ provider: providerSelect.value, apiKey: localStorage.getItem('braveSearchApiKey') || '', excerpts, totalWords: segments.reduce((sum, segment) => sum + countWords(segment.text), 0) })
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'Не вдалося завершити пошук.');
@@ -142,7 +159,7 @@ function countWords(text) {
 
 function renderResults(file, data) {
   document.querySelector('#fileName').textContent = file.name;
-  document.querySelector('#fileMeta').textContent = `${formatBytes(file.size)} · перевірено ${data.checked} фрагментів у Brave Search`;
+  document.querySelector('#fileMeta').textContent = `${formatBytes(file.size)} · перевірено ${data.checked} фрагментів у ${data.provider}`;
   document.querySelector('#score').textContent = `${data.percentage}%`;
   document.querySelector('#ringScore').textContent = `${data.percentage}%`;
   document.querySelector('#scoreRing').style.setProperty('--score', `${data.percentage * 3.6}deg`);

@@ -31,18 +31,57 @@ async function scan(request, response) {
     return sendJson(response, 400, { error: 'Не вдалося прочитати запит.' });
   }
   const apiKey = String(payload.apiKey || process.env.BRAVE_SEARCH_API_KEY || '').trim();
+  const provider = payload.provider === 'brave' ? 'brave' : 'openalex';
   const excerpts = Array.isArray(payload.excerpts) ? payload.excerpts : [];
   const totalWords = Number(payload.totalWords || 0);
-  if (!apiKey) return sendJson(response, 400, { error: 'Додайте ключ Brave Search API. Його можна отримати безкоштовно в кабінеті Brave Search API.' });
+  if (provider === 'brave' && !apiKey) return sendJson(response, 400, { error: 'Додайте ключ Brave Search API або виберіть OpenAlex без ключа.' });
   if (!excerpts.length || excerpts.length > 30 || totalWords <= 0) return sendJson(response, 400, { error: 'У документі недостатньо тексту для перевірки.' });
   try {
-    const checks = await mapLimit(excerpts, 3, excerpt => searchExcerpt(apiKey, excerpt));
+    const checks = provider === 'brave'
+      ? await mapLimit(excerpts, 3, excerpt => searchExcerpt(apiKey, excerpt))
+      : await mapLimit(excerpts, 2, searchOpenAlex);
     const matches = checks.filter(Boolean);
     const percentage = Math.min(100, Math.round(matches.length / excerpts.length * 100));
-    return sendJson(response, 200, { percentage, matches: matches.map(({ wordIndexes, ...match }) => match), checked: excerpts.length, provider: 'Brave Search' });
+    return sendJson(response, 200, { percentage, matches, checked: excerpts.length, provider: provider === 'brave' ? 'Brave Search' : 'OpenAlex' });
   } catch (error) {
     return sendJson(response, error.status || 502, { error: error.message || 'Пошук джерел тимчасово недоступний.' });
   }
+}
+
+async function searchOpenAlex(excerpt) {
+  const words = String(excerpt.text || '').match(/[\p{L}\p{N}’'-]+/gu) || [];
+  if (words.length < 9) return null;
+  const endpoint = new URL('https://api.openalex.org/works');
+  endpoint.searchParams.set('search', words.slice(0, 12).join(' '));
+  endpoint.searchParams.set('per-page', '5');
+  endpoint.searchParams.set('select', 'id,doi,title,publication_year,primary_location,abstract_inverted_index');
+  const result = await fetch(endpoint, { headers: { Accept: 'application/json', 'User-Agent': 'PlugSourceChecker/1.0' }, signal: AbortSignal.timeout(15000) });
+  if (result.status === 429) throw Object.assign(new Error('OpenAlex обмежив частоту запитів. Зачекайте хвилину й спробуйте знову.'), { status: 429 });
+  if (!result.ok) throw Object.assign(new Error('OpenAlex тимчасово недоступний. Спробуйте пізніше.'), { status: 502 });
+  const data = await result.json();
+  for (const work of data.results || []) {
+    const abstract = reconstructAbstract(work.abstract_inverted_index);
+    const overlap = calculateOverlap(words, abstract);
+    if (overlap < 0.55 || !abstract) continue;
+    return {
+      location: excerpt.location,
+      excerpt: excerpt.text,
+      title: work.title || 'Наукова публікація',
+      url: work.doi || work.primary_location?.landing_page_url || work.id,
+      snippet: abstract.slice(0, 700),
+      overlap: Math.round(overlap * 100)
+    };
+  }
+  return null;
+}
+
+function reconstructAbstract(index) {
+  if (!index || typeof index !== 'object') return '';
+  const positions = [];
+  for (const [word, indexes] of Object.entries(index)) {
+    for (const position of indexes) positions[position] = word;
+  }
+  return positions.filter(Boolean).join(' ');
 }
 
 async function searchExcerpt(apiKey, excerpt) {
@@ -65,8 +104,7 @@ async function searchExcerpt(apiKey, excerpt) {
     const snippet = [candidate.description, ...(candidate.extra_snippets || [])].filter(Boolean).join(' ');
     const overlap = calculateOverlap(words, snippet);
     if (overlap < 0.55) continue;
-    const wordIndexes = words.slice(0, 12).map((_, index) => index);
-    return { location: excerpt.location, excerpt: excerpt.text, title: candidate.title || candidate.url, url: candidate.url, snippet, overlap: Math.round(overlap * 100), wordIndexes };
+    return { location: excerpt.location, excerpt: excerpt.text, title: candidate.title || candidate.url, url: candidate.url, snippet, overlap: Math.round(overlap * 100) };
   }
   return null;
 }
