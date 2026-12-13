@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#f7f8f5">
+  <title>Звірка — перевірка тексту</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar"><a class="brand" href="#"><span class="brand-mark">з.</span><span>звірка</span></a><span class="top-note"><span class="status-dot"></span> Ваші файли залишаються на пристрої</span></header>
+  <main class="shell">
+    <section class="intro"><div class="eyebrow"><span>ПЕРЕВІРКА ДОКУМЕНТІВ</span><span class="eyebrow-line"></span></div><h1>Текст, який<br><span>говорить сам за себе.</span></h1><p class="lead">Завантажте документ і подивіться, які фрагменти повторюються всередині нього.</p></section>
+    <section class="workspace" aria-label="Перевірка документа">
+      <div class="upload-panel" id="uploadPanel">
+        <input id="fileInput" type="file" accept=".pdf,.doc,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword" hidden>
+        <div class="upload-icon"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14.5v3A2.5 2.5 0 0 0 7.5 20h9a2.5 2.5 0 0 0 2.5-2.5v-3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <h2>Перетягніть файл сюди</h2><p>або <button class="text-button" id="browseButton" type="button">оберіть на пристрої</button></p>
+        <div class="formats"><span>PDF</span><span>DOCX</span><span>DOC</span><span>до 20 МБ</span></div>
+      </div>
+      <div class="privacy"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 2.5 4 5v4.3c0 3.8 2.6 6.5 6 8.2 3.4-1.7 6-4.4 6-8.2V5l-6-2.5Z" stroke="currentColor" stroke-width="1.4"/><path d="m7.5 9.8 1.7 1.7 3.5-3.7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Документ обробляється локально у вашому браузері</span></div>
+      <div class="error" id="error" role="alert" hidden></div>
+      <section class="results" id="results" hidden aria-live="polite">
+        <div class="result-head"><div><div class="eyebrow result-eyebrow">РЕЗУЛЬТАТ ПЕРЕВІРКИ</div><h2 id="fileName">Документ</h2><p id="fileMeta"></p></div><button class="reset-button" id="resetButton" type="button">Інший файл <span>↗</span></button></div>
+        <div class="score-card"><div class="score-copy"><span class="score-label">Повторювані фрагменти</span><div><strong id="score">0%</strong><span class="score-description">тексту збігається<br>з іншими місцями цього документа</span></div></div><div class="ring" id="scoreRing"><span id="ringScore">0%</span></div></div>
+        <div class="matches-title"><h3>Знайдені збіги</h3><span id="matchCount">0 фрагментів</span></div>
+        <div id="matches" class="matches"></div>
+        <p class="disclaimer"><span>ⓘ</span> Це локальна перевірка повторів у межах документа. Сервіс не порівнює текст з інтернетом чи зовнішніми базами та не визначає академічний плагіат.</p>
+      </section>
+    </section>
+    <footer><span>ПРОСТО. ПРИВАТНО. ЗРОЗУМІЛО.</span><span>Підтримувані формати: PDF, DOCX, DOC</span></footer>
+  </main>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.9.0/mammoth.browser.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="script.js"></script>
+</body>
+</html>
